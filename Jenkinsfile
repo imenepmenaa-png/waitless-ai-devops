@@ -1,7 +1,7 @@
 // Pipeline CI/CD du backend WaitLess AI (Spring Boot)
-// Version 1 (CI) : Checkout -> Build -> Tests unitaires -> Tests d'intégration
-//                  -> SonarQube + Quality Gate -> Package
-// Docker Hub et déploiement seront ajoutés dans la version suivante.
+// Version 2 : Checkout -> Build -> Tests unitaires -> Tests d'intégration
+//             -> SonarQube + Quality Gate -> Package -> Build image -> Push Docker Hub
+// Le déploiement et les tests fonctionnels seront ajoutés dans la version suivante.
 pipeline {
     agent any
 
@@ -19,6 +19,9 @@ pipeline {
         // MySQL de test jetable, créé puis supprimé par le pipeline (jamais la base locale 3307)
         CI_DB = "waitless-ci-mysql-${env.BUILD_NUMBER}"
         TEST_DB_URL = "jdbc:mysql://waitless-ci-mysql-${env.BUILD_NUMBER}:3306/waitless_test?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
+        // Image publiée sur Docker Hub : tag immuable = numéro de build, plus "latest"
+        IMAGE = "imenepmenaa/waitless-backend"
+        IMAGE_TAG = "${env.BUILD_NUMBER}"
     }
 
     stages {
@@ -97,6 +100,34 @@ pipeline {
                     sh 'sh mvnw -B -DskipTests package'
                 }
                 archiveArtifacts artifacts: 'backend/target/*.jar', fingerprint: true
+            }
+        }
+
+        stage('Build image') {
+            steps {
+                // Dockerfile multi-stage du backend : image finale JRE 21, utilisateur non-root
+                sh 'docker build -t "$IMAGE:$IMAGE_TAG" -t "$IMAGE:latest" backend'
+                sh 'docker image ls "$IMAGE"'
+            }
+        }
+
+        stage('Push Docker Hub') {
+            steps {
+                // Access Token Docker Hub stocké dans les Credentials Jenkins (id "dockerhub"), jamais dans le code
+                withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                                                  usernameVariable: 'DOCKERHUB_USER',
+                                                  passwordVariable: 'DOCKERHUB_TOKEN')]) {
+                    sh '''
+                        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
+                        docker push "$IMAGE:$IMAGE_TAG"
+                        docker push "$IMAGE:latest"
+                    '''
+                }
+            }
+            post {
+                always {
+                    sh 'docker logout || true'
+                }
             }
         }
     }
