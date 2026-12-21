@@ -152,7 +152,8 @@ pipeline {
             steps {
                 // Scénarios de bout en bout sur l'application déployée (lecture seule)
                 withCredentials([file(credentialsId: 'waitless-env', variable: 'ENV_FILE')]) {
-                    sh '''
+                    // Le shebang désactive la trace "set -x" de Jenkins : le contenu du .env n'apparaît jamais dans les logs
+                    sh '''#!/bin/sh -e
                         set -a; . "$ENV_FILE"; set +a
                         BASE_URL="$APP_URL" sh tests/functional/smoke.sh
                     '''
