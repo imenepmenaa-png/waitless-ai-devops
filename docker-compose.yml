@@ -18,3 +18,65 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+  # ---------------------------------------------------------------
+  # Ajouts du projet d'amélioration continue (le service Kafka ci-dessus est inchangé)
+  # ---------------------------------------------------------------
+
+  # Base MySQL du backend : nouvelle base, stockée dans un volume Docker.
+  # Aucun "ports:" => la base n'est PAS exposée à l'hôte (ta base locale sur 3307 n'est pas concernée).
+  mysql:
+    image: mysql:8.4
+    container_name: waitless-mysql
+    environment:
+      MYSQL_DATABASE: waitless_ai
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - waitless-mysql-data:/var/lib/mysql
+    networks:
+      - db-net
+    # Le backend attend que cette commande réussisse avant de démarrer
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # Backend Spring Boot, construit avec backend/Dockerfile (multi-stage)
+  backend:
+    build: ./backend
+    image: waitless-backend:local
+    container_name: waitless-backend
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      # Remplace l'URL localhost:3307 de application.properties, sans toucher au code
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/waitless_ai?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      # Service IA lancé sur le PC (s'il est arrêté, le backend utilise une estimation simple)
+      AI_SERVICE_URL: http://host.docker.internal:8000
+    ports:
+      - "8081:8081"
+    networks:
+      - db-net
+      - app-net
+    restart: unless-stopped
+
+# Deux réseaux : db-net (interne, seulement backend <-> MySQL) et app-net (accès à l'application)
+networks:
+  db-net:
+    internal: true
+  app-net:
+
+# Volume persistant : les données MySQL survivent à l'arrêt/suppression du conteneur
+volumes:
+  waitless-mysql-data:

@@ -1,0 +1,11 @@
+# Fichiers à ne PAS envoyer à Docker pendant le build
+# Secrets : ne doivent jamais entrer dans une image
+.env
+*.env.local
+# Résultats de compilation locale (l'image recompile elle-même)
+target/
+# Fichiers d'IDE et divers
+.idea/
+*.iml
+.vscode/
+HELP.md
