@@ -1,7 +1,6 @@
 // Pipeline CI/CD du backend WaitLess AI (Spring Boot)
-// Version 2 : Checkout -> Build -> Tests unitaires -> Tests d'intégration
-//             -> SonarQube + Quality Gate -> Package -> Build image -> Push Docker Hub
-// Le déploiement et les tests fonctionnels seront ajoutés dans la version suivante.
+// Checkout -> Build -> Tests unitaires -> Tests d'intégration -> SonarQube + Quality Gate
+// -> Package -> Build image -> Push Docker Hub -> Deploy (docker compose) -> Tests fonctionnels
 pipeline {
     agent any
 
@@ -22,6 +21,10 @@ pipeline {
         // Image publiée sur Docker Hub : tag immuable = numéro de build, plus "latest"
         IMAGE = "imenepmenaa/waitless-backend"
         IMAGE_TAG = "${env.BUILD_NUMBER}"
+        // Déploiement sur Docker Desktop : même projet compose que les conteneurs existants
+        COMPOSE_PROJECT = "waitless-ai-devops"
+        // Le backend publie le port 8081 sur la machine hôte
+        APP_URL = "http://host.docker.internal:8081"
     }
 
     stages {
@@ -127,6 +130,32 @@ pipeline {
             post {
                 always {
                     sh 'docker logout || true'
+                }
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                // Le fichier .env (mots de passe) est un credential Jenkins de type "Secret file", jamais versionné.
+                // Seul le backend est recréé avec la nouvelle image ; MySQL et son volume de données sont conservés.
+                withCredentials([file(credentialsId: 'waitless-env', variable: 'ENV_FILE')]) {
+                    sh '''
+                        export BACKEND_IMAGE="$IMAGE:$IMAGE_TAG"
+                        docker compose -p "$COMPOSE_PROJECT" --env-file "$ENV_FILE" up -d --no-build mysql backend
+                        docker compose -p "$COMPOSE_PROJECT" --env-file "$ENV_FILE" ps mysql backend
+                    '''
+                }
+            }
+        }
+
+        stage('Tests fonctionnels') {
+            steps {
+                // Scénarios de bout en bout sur l'application déployée (lecture seule)
+                withCredentials([file(credentialsId: 'waitless-env', variable: 'ENV_FILE')]) {
+                    sh '''
+                        set -a; . "$ENV_FILE"; set +a
+                        BASE_URL="$APP_URL" sh tests/functional/smoke.sh
+                    '''
                 }
             }
         }

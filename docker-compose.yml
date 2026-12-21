@@ -49,7 +49,7 @@ services:
   # Backend Spring Boot, construit avec backend/Dockerfile (multi-stage)
   backend:
     build: ./backend
-    image: waitless-backend:local
+    image: ${BACKEND_IMAGE:-waitless-backend:local}
     container_name: waitless-backend
     depends_on:
       mysql:
